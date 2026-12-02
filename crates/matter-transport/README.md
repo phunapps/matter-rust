@@ -51,7 +51,7 @@ break API.
 - `tokio` (default): enables `TokioUdpTransport` and the `Error::Io`
   variant. Pulls `tokio` 1.x with features `net + rt + io-util`.
 - `mdns-sd` (default): enables `MdnsSdDiscovery` and the `Error::Mdns`
-  variant. Pulls `mdns-sd` 0.21.
+  variant. Pulls `mdns-sd` 0.22.
 
 Embedded callers disable defaults:
 

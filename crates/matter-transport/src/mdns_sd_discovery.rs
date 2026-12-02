@@ -12,7 +12,7 @@
 //! first `Receiver` never sees another event; and `stop_browse` removes that
 //! shared querier — and drops the daemon's cached records for the type —
 //! whoever asks for it. (The cache is dropped only if the querier is still
-//! there when the daemon runs the stop: mdns-sd 0.21.6 removes a querier
+//! there when the daemon runs the stop: mdns-sd 0.21.6+ removes a querier
 //! whose receiver is gone or full without touching the cache, so a stop that
 //! follows such a removal leaves the records to expire on their own TTLs.)
 //!
@@ -494,8 +494,8 @@ impl BrowseState {
     /// what makes the swap lossless.
     /// mdns-sd sends `SearchStarted` to a new listener first, in the same
     /// daemon step that cancels the old query chain and installs the new
-    /// listener in place of the old one (`exec_command_browse`, mdns-sd 0.21.6
-    /// `service_daemon.rs` 4086, then 4093 and 4097), so every event the
+    /// listener in place of the old one (`exec_command_browse`, mdns-sd 0.22.1
+    /// `service_daemon.rs` 4411, then 4418 and 4422), so every event the
     /// daemon sends to the old receiver precedes the new receiver's first
     /// event, and nothing reaches the old receiver after it: the daemon has
     /// dropped every sender to it. The steps:
@@ -1435,16 +1435,37 @@ fn service_info_to_matter(info: &ResolvedService) -> Option<MatterService> {
 
 /// Split the leading DNS-SD instance label off a service fullname.
 ///
-/// A well-formed fullname is `<instance>.<service-type>.local.`, so the
-/// instance label is everything before the first dot. Returns `None` when
-/// the fullname has no dot (cannot be split) or the leading label is empty
-/// — both malformed — so the caller skips the record rather than
-/// fabricating a service with an empty `instance_name`.
+/// A well-formed fullname is `<instance>.<service-type>.local.`. mdns-sd
+/// (0.22+) reports network-read fullnames with their RFC 6763 §4.3 escapes
+/// kept, so a dot or backslash inside the instance label arrives as `\.` or
+/// `\\`: the instance label is everything before the first *unescaped* dot,
+/// and it is returned unescaped (the same rule as mdns-sd's own
+/// `instance_name_unescaped`). Matter instance names are hex and never
+/// contain either character, so this only matters for a non-conformant
+/// advertiser — which must not have its name truncated at an escaped dot.
+///
+/// Returns `None` when the fullname has no unescaped dot (cannot be split)
+/// or the leading label is empty — both malformed — so the caller skips the
+/// record rather than fabricating a service with an empty `instance_name`.
 fn instance_name_from_fullname(fullname: &str) -> Option<String> {
-    match fullname.split_once('.') {
-        Some((instance, _rest)) if !instance.is_empty() => Some(instance.to_string()),
-        _ => None,
+    let mut name = String::new();
+    let mut chars = fullname.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => match chars.next() {
+                Some(escaped @ ('.' | '\\')) => name.push(escaped),
+                // Not an escape mdns-sd writes: keep the backslash, as it does.
+                Some(other) => {
+                    name.push('\\');
+                    name.push(other);
+                }
+                None => name.push('\\'),
+            },
+            '.' => return (!name.is_empty()).then_some(name),
+            _ => name.push(ch),
+        }
     }
+    None
 }
 
 /// Translate mdns-sd `TxtProperties` into our raw-byte TXT map.
@@ -1529,6 +1550,31 @@ mod tests {
         assert_eq!(
             instance_name_from_fullname("INSTANCE._matterc._udp.local."),
             Some("INSTANCE".to_string()),
+        );
+    }
+
+    /// Since mdns-sd 0.22 a fullname read from the network keeps its RFC 6763
+    /// §4.3 escapes, so a dot inside the instance label arrives as `\.`. The
+    /// label ends at the first *unescaped* dot, and the instance name we
+    /// surface is the readable (unescaped) one.
+    #[test]
+    fn escaped_dots_and_backslashes_stay_inside_the_instance_label() {
+        assert_eq!(
+            instance_name_from_fullname(r"L\.A\.R\.A Hub._matterc._udp.local."),
+            Some("L.A.R.A Hub".to_string()),
+        );
+        // An escaped backslash before a real separator: the dot after `\\`
+        // is unescaped, so it ends the label.
+        assert_eq!(
+            instance_name_from_fullname(r"A\\._matterc._udp.local."),
+            Some(r"A\".to_string()),
+        );
+        // Only escaped dots, no separator: malformed, skipped.
+        assert_eq!(instance_name_from_fullname(r"A\.B"), None);
+        // An escaped dot alone is a non-empty label.
+        assert_eq!(
+            instance_name_from_fullname(r"\.._matterc._udp.local."),
+            Some(".".to_string()),
         );
     }
 
@@ -2254,9 +2300,10 @@ mod tests {
     }
 
     /// On a subtype browse mdns-sd reports the PTR's alias, which is the
-    /// BASE-type instance fullname (mdns-sd 0.21.6 `service_daemon.rs`
-    /// L3316-3334); the instance label is everything before the first dot. A
-    /// fullname with no instance label is ignored, not surfaced as "".
+    /// BASE-type instance fullname (mdns-sd 0.22.1 `service_daemon.rs`
+    /// L3538-3556); the instance label is everything before the first
+    /// unescaped dot. A fullname with no instance label is ignored, not
+    /// surfaced as "".
     #[test]
     fn a_subtype_found_event_yields_the_base_type_instance_label() {
         let mut d = MdnsSdDiscovery::new().unwrap();
