@@ -24,10 +24,7 @@ edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/phunapps/matter-rust"
-homepage = "https://github.com/phunapps/matter-rust"
 authors = ["matter-rust contributors"]
-keywords = ["matter", "smart-home", "iot", "csa", "thread"]
-categories = ["network-programming", "embedded", "cryptography"]
 
 # Lints enforced workspace-wide. Each crate opts in with `[lints] workspace = true`.
 # CI runs clippy with `-D warnings` so any of these becoming a warning fails the build.
