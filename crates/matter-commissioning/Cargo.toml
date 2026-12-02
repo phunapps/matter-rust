@@ -1,6 +1,6 @@
 [package]
 name = "matter-commissioning"
-version = "0.10.2"
+version = "0.11.0"
 description = "Matter commissioning state machine: setup payload, attestation, NOC issuance, network commissioning."
 edition.workspace = true
 rust-version.workspace = true
@@ -54,7 +54,7 @@ workspace = true
 matter-codec = { path = "../matter-codec", version = "0.3.2" }
 matter-cert = { path = "../matter-cert", version = "0.3.0" }
 matter-crypto = { path = "../matter-crypto", version = "0.5.0" }
-matter-transport = { path = "../matter-transport", version = "0.7.4" }
+matter-transport = { path = "../matter-transport", version = "0.8.0" }
 matter-interaction = { path = "../matter-interaction", version = "0.4.3" }
 cms = { workspace = true }
 der = { workspace = true }

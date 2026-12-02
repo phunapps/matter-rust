@@ -6,7 +6,7 @@
 A Rust implementation of the **Matter** protocol — controller side.
 
 > Status: **feature-complete against Matter 1.4 and published to crates.io**
-> (`matter-controller` `0.18.3`; the lower-level crates `0.3.x`–`0.10.x`). The controller
+> (`matter-controller` `0.19.0`; the lower-level crates `0.3.x`–`0.11.x`). The controller
 > commissions and controls real Matter devices over IP, and over BLE onto Wi-Fi
 > or Thread — all validated against hardware, not just tests.
 
@@ -185,7 +185,7 @@ Published on crates.io — depend on the high-level crate directly:
 
 ```toml
 [dependencies]
-matter-controller = "0.18"
+matter-controller = "0.19"
 ```
 
 Each crate is independently usable: take `matter-codec` alone for TLV, or

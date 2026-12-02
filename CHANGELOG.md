@@ -22,6 +22,79 @@ From `0.1.0` onward the headings mean what they say, and
 while a crate is `0.x`, a **breaking change bumps the minor version** — these
 APIs have had no outside users yet and are expected to move.
 
+## mdns-sd 0.22 and closed-browse recovery — 2026-12-03 (matter-transport 0.8.0, matter-commissioning 0.11.0, matter-controller 0.19.0)
+
+`matter-transport` 0.8.0 moves to mdns-sd 0.22.1 and re-opens an mDNS
+browse that mdns-sd has closed. It is breaking only because
+`MdnsSdDiscovery::with_daemon` takes mdns-sd's `ServiceDaemon`, so a caller
+that builds its own daemon must build it with mdns-sd 0.22. Nothing else in
+the API changes.
+
+### matter-transport: Fixed — a browse the daemon closed is re-opened
+
+Since mdns-sd 0.21.6 the daemon closes a browse whose 1000-event channel
+fills: it drops that service type's querier and sender, and sends no
+`SearchStopped`. The adapter read the disconnected receiver as "nothing
+queued yet", so a closed browse looked like a quiet network forever, with
+no records, no found events and no log line. The controller drains every
+browse at least once a second, so this is a guard, not a fix for a failure
+seen in the field.
+
+- A closed browse is re-opened with the same service type and logged at
+  `warn` (events were lost). The re-open clears what the adapter has seen
+  for that browse, so the fresh browse's cache replay rebuilds it: every
+  cached instance is reported found once more, which costs at most one
+  advert pull each.
+- A `requery` drains first, so it notices a closure instead of mistaking the
+  closed receiver for the old one in an ordinary switch-over. Otherwise a
+  device whose removal was among the lost events, and which had since come
+  back, would have its "found" suppressed.
+- Re-opens back off. mdns-sd pushes a fresh browse's whole cache replay at
+  once, so a service type with about 500 or more cached instances closes
+  again as soon as it is re-opened. The first re-open is immediate, then
+  1, 2, 4, … drains are skipped, up to 256. The backoff resets only after
+  16 open drains in a row that start with one that delivered an event.
+  `warn` is logged once per episode and `debug` after that. A refused
+  re-open (daemon shut down) uses the same backoff.
+
+### matter-transport: Changed (breaking) — mdns-sd 0.22.1
+
+- Requires mdns-sd **0.22.1** (it was 0.21 until this cycle). 0.22.1 also
+  fixes a macOS bug where leaving the IPv4 mDNS group by a vanished address
+  dropped another interface's membership.
+- mdns-sd 0.22 keeps RFC 6763 §4.3 escapes in fullnames read from the
+  network, so a dot inside an instance name arrives as `\.`. The instance
+  name now ends at the first *unescaped* dot and is returned unescaped.
+  Matter instance names are hex, so conformant devices are unaffected; a
+  non-conformant advertiser's name is no longer cut short.
+- `MdnsSdDiscovery::new` now fails when mdns-sd can bind neither the IPv4
+  nor the IPv6 multicast socket. Before, mdns-sd started a daemon that could
+  never receive anything.
+- The module docs describe the 0.21.6+ browse channel (1000 events, a full
+  channel closes the browse) instead of 0.21.3's 10-slot blocking channel,
+  with source citations against 0.22.1.
+
+### matter-commissioning, matter-controller: Changed (breaking) — matter-transport 0.8
+
+Both expose `matter_transport` types in their public API
+(`matter_commissioning`'s driver error and `matter_controller::Error` wrap
+`matter_transport::Error`; the controller builder takes any
+`matter_transport::Discovery`), so the transport bump is breaking for them
+too. Neither changes otherwise; the controller's re-query docs were updated
+for the new browse channel.
+
+| Crate | Current | Release | Why |
+|---|---|---|---|
+| `matter-transport` | 0.7.4 | **0.8.0** | mdns-sd 0.22 in `with_daemon`; closed-browse re-open |
+| `matter-commissioning` | 0.10.2 | **0.11.0** | requires `matter-transport` 0.8 |
+| `matter-controller` | 0.18.3 | **0.19.0** | requires `matter-transport` 0.8 and `matter-commissioning` 0.11 |
+
+Publish in this order:
+
+1. `matter-transport` 0.8.0.
+2. `matter-commissioning` 0.11.0.
+3. `matter-controller` 0.19.0.
+
 ## Matter 1.4 cluster library — 2026-10-17 (matter-clusters 0.6.0, matter-ota 0.6.0, matter-commissioning 0.10.2, matter-controller 0.18.3)
 
 `matter-clusters` 0.6.0 completes the Matter 1.4 cluster library: 113
