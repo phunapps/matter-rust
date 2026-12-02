@@ -23,7 +23,6 @@ workspace = true
 central = ["dep:btleplug", "dep:tokio", "dep:uuid", "dep:futures"]
 
 [dependencies]
-bitflags = { workspace = true }
 thiserror = { workspace = true }
 
 # --- `central` feature only ---------------------------------------------------
