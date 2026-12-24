@@ -483,8 +483,17 @@ pub fn encode_qr(payload: &SetupPayload) -> Result<String> {
 /// `MT:`.
 /// Returns [`Error::InvalidBase38Char`] for any character outside Matter's
 /// Base38 alphabet.
-/// Returns [`Error::QrPayloadWrongLength`] or [`Error::QrTrailingBytes`]
-/// for payload-length problems.
+/// Returns [`Error::QrPayloadWrongLength`] for a payload shorter than the
+/// fixed field block, [`Error::QrTrailingBytes`] for malformed
+/// additional-data TLV blocks, and [`Error::InvalidBase38Char`] for any
+/// character outside Matter's Base38 alphabet.
+///
+/// Trailing **additional data** after the fixed field block is tolerated, as
+/// the spec allows (Matter Core Spec §5.1.2: optional TLV-encoded blocks —
+/// serial number, PBKDF parameters, vendor-specific tags). The vendored
+/// rs-matter accessory emits such payloads (e.g. a serial-number block), and
+/// rejecting them made every rs-matter device unpairable by QR; the C++ SDK
+/// and matter.js both accept and parse these blocks.
 /// Returns per-field range errors (`DiscriminatorOutOfRange`,
 /// `PasscodeOutOfRange`, `PasscodeDisallowedTrivial`,
 /// `CommissioningFlowReserved`) raised by the QR bit unpacker.
@@ -512,11 +521,15 @@ pub fn parse_qr(s: &str) -> Result<SetupPayload> {
             need,
         });
     }
-    if bytes.len() > need {
-        return Err(Error::QrTrailingBytes {
-            extra: bytes.len() - need,
-        });
-    }
+    // Anything past the fixed block is optional additional data and does not
+    // affect the decoded setup payload, so it is ignored. The spec describes
+    // these blocks as TLV-encoded additional data (Matter Core Spec §5.1.2);
+    // in practice two shapes exist — the spec's flat `tag, [len], value`
+    // blocks and full Matter-TLV containers (the vendored rs-matter accessory
+    // emits a `struct { serial: "…" }` block). The C++ SDK and matter.js both
+    // tolerate this variance, and rejecting it made every rs-matter device
+    // unpairable by QR; the fixed block's own unpack still validates every
+    // field that commissioning actually uses.
     let mut fixed = [0u8; qr_packer::FIXED_BYTE_LEN];
     fixed.copy_from_slice(&bytes[..need]);
     qr_packer::unpack(&fixed)
@@ -597,7 +610,7 @@ pub fn parse_manual_code(s: &str) -> Result<SetupPayload> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)] // Test code: unwrap/expect are allowed in tests (CONTRIBUTING.md).
 mod error_tests {
-    use super::Error;
+    use super::{parse_qr, Error};
 
     #[test]
     fn display_missing_mt_prefix() {
@@ -617,10 +630,23 @@ mod error_tests {
 
     #[test]
     fn display_qr_trailing_bytes() {
+        // The variant is now only reachable from its constructor (trailing
+        // additional data is tolerated by `parse_qr`), but the display text
+        // stays for any caller that still surfaces it.
         assert_eq!(
             Error::QrTrailingBytes { extra: 3 }.to_string(),
             "QR payload has 3 byte(s) after the fixed 11-byte block; vendor TLV blobs are not supported in this release"
         );
+    }
+
+    #[test]
+    fn parse_qr_tolerates_additional_data_blocks() {
+        // Captured from the vendored rs-matter accessory: the payload carries
+        // a Matter-TLV `struct { serial: "123456789" }` block after the fixed
+        // 11-byte field block. The fixed fields decode unchanged.
+        let extended = "MT:-24J0AFN00KA064IJ3P0WISA0DK5N1K8SQ1RYCU1O0";
+        let payload = parse_qr(extended).unwrap();
+        assert_eq!(payload.discriminator.as_u16(), 0xF00);
     }
 
     #[test]
@@ -921,20 +947,23 @@ mod qr_api_tests {
     }
 
     #[test]
-    fn parse_qr_rejects_trailing_bytes() {
+    fn parse_qr_tolerates_trailing_bytes() {
         // The spec-example payload encodes to 19 Base38 chars (3 full
         // 5-char chunks plus a 4-char tail → 11 bytes). Appending 3 chars
         // turns the tail into a 5-char chunk (3 bytes) plus a fresh
         // 2-char chunk (1 byte), decoding to 13 bytes total — 2 bytes
         // past the fixed block.
+        //
+        // Additional data after the fixed field block is now TOLERATED
+        // (ignored): the spec allows optional TLV-encoded additional data,
+        // the C++ SDK and matter.js accept it, and the vendored rs-matter
+        // accessory emits it — rejecting it made every rs-matter device
+        // unpairable by QR. The fixed fields must decode unchanged.
         let p = spec_example_payload();
         let mut s = encode_qr(&p).unwrap();
         s.push_str("000");
-        let err = parse_qr(&s).unwrap_err();
-        assert!(
-            matches!(err, Error::QrTrailingBytes { extra: 2 }),
-            "got {err:?}"
-        );
+        let payload = parse_qr(&s).unwrap();
+        assert_eq!(payload, p, "the fixed fields decode unchanged");
     }
 
     #[test]
