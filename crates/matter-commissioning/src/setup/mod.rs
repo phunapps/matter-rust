@@ -645,7 +645,7 @@ mod error_tests {
         // a Matter-TLV `struct { serial: "123456789" }` block after the fixed
         // 11-byte field block. The fixed fields decode unchanged.
         let extended = "MT:-24J0AFN00KA064IJ3P0WISA0DK5N1K8SQ1RYCU1O0";
-        let payload = parse_qr(extended).expect("additional data is tolerated");
+        let payload = parse_qr(extended).unwrap();
         assert_eq!(payload.discriminator.as_u16(), 0xF00);
     }
 
@@ -962,7 +962,7 @@ mod qr_api_tests {
         let p = spec_example_payload();
         let mut s = encode_qr(&p).unwrap();
         s.push_str("000");
-        let payload = parse_qr(&s).expect("trailing bytes are tolerated");
+        let payload = parse_qr(&s).unwrap();
         assert_eq!(payload, p, "the fixed fields decode unchanged");
     }
 

@@ -236,4 +236,46 @@ mod tests {
         // Best-effort: a failure here does not invalidate the test result.
         let _ = fs::remove_dir_all(&target_dir);
     }
+
+    #[test]
+    fn from_paa_dirs_loads_every_listed_directory() {
+        use std::fs;
+
+        // Two PAA directories (the development set and a vendor's production
+        // set, in NEXUS terms) must both contribute roots — this is the whole
+        // point of `from_paa_dirs`: a deployment trusting test-DAC devices and
+        // production devices at the same time.
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
+        let roots = repo_root.join("crates/matter-commissioning/src/attestation/csa_test_roots");
+        let novid = fs::read(roots.join("Chip-Test-PAA-NoVID-Cert.der")).expect("NoVID PAA DER");
+        let fff1 = fs::read(roots.join("Chip-Test-PAA-FFF1-Cert.der")).expect("FFF1 PAA DER");
+
+        let target_dir = repo_root.join("target").join("from-paa-dirs-test");
+        let paa_a = target_dir.join("paa-a");
+        let paa_b = target_dir.join("paa-b");
+        let cd_dir = target_dir.join("cd");
+        fs::create_dir_all(&paa_a).expect("create paa-a");
+        fs::create_dir_all(&paa_b).expect("create paa-b");
+        fs::create_dir_all(&cd_dir).expect("create cd dir");
+        fs::write(paa_a.join("novid.der"), &novid).expect("write NoVID PAA");
+        fs::write(paa_b.join("fff1.der"), &fff1).expect("write FFF1 PAA");
+        fs::write(cd_dir.join("test-cd.der"), &novid).expect("write CD DER");
+
+        let trust = AttestationTrust::from_paa_dirs(&[paa_a.clone(), paa_b.clone()], &cd_dir)
+            .expect("from_paa_dirs must succeed with two PAA directories");
+        assert_eq!(trust.paa.len(), 2, "both directories contributed a PAA");
+        assert_eq!(trust.cd.len(), 1, "CD roots loaded once");
+
+        // A missing directory in the list must name the directory in the error.
+        let err =
+            AttestationTrust::from_paa_dirs(&[paa_a, target_dir.join("does-not-exist")], &cd_dir)
+                .expect_err("a missing PAA dir must error");
+        assert!(
+            err.to_string().contains("does-not-exist"),
+            "error names the failing directory: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&target_dir);
+    }
 }
