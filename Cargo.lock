@@ -1230,7 +1230,6 @@ dependencies = [
 name = "matter-ble"
 version = "0.3.4"
 dependencies = [
- "bitflags",
  "btleplug",
  "futures",
  "thiserror 2.0.21",

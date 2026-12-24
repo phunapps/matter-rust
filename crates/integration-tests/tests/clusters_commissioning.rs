@@ -293,5 +293,14 @@ async fn network_commissioning_decodes_the_ethernet_interface() {
     );
     let networks = nc::decode_networks(attribute_tlv(&attrs, a::NETWORKS)).unwrap();
     assert_eq!(networks.len(), 1, "{networks:?}");
-    assert_ne!(networks[0].network_id.len(), 0, "{networks:?}");
+    // The NetworkID is the host's interface name, and it can be empty. chip's
+    // Linux driver takes the first interface that `GetInterfaceConnectionType`
+    // calls Ethernet (an `en*`/`eth*` name that answers `ETHTOOL_GSET`, or any
+    // `br*`), and `GetNetworks` ignores `GetEthInterfaceName`'s error, so on a
+    // host where none qualifies it reports a zero-length ID (v1.4.2.0
+    // NetworkCommissioningEthernetDriver.cpp and ConnectivityUtils.cpp). A
+    // GitHub runner hit this on 2026-11-30. Whether it is empty depends on the
+    // host, not on us; what we check is that the entry decodes, at most 32
+    // bytes long as the spec bounds it.
+    assert!(networks[0].network_id.len() <= 32, "{networks:?}");
 }

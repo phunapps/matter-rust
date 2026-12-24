@@ -18,7 +18,7 @@ Two layers, split so the protocol is testable without a radio:
   parsing, the handshake request/response codec, and `BtpSession` — RX
   reassembly, TX segmentation, window and ack-timeout accounting, sequence
   wraparound. No I/O, no async, no Bluetooth stack: you feed it bytes and it
-  tells you what to send. Dependencies are `bitflags` and `thiserror`.
+  tells you what to send. Its only dependency is `thiserror`.
 - **The BLE central role (feature `central`).** A [btleplug](https://docs.rs/btleplug)
   central that scans for a device by discriminator, connects, opens the Matter
   GATT service (C1 write / C2 indication), runs the handshake, and drives the
